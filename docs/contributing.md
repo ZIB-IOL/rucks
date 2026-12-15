@@ -56,10 +56,12 @@ overhead are separate checks; benchmark any performance claims on real code.
 
 ## Publishing
 
-The `Publish to PyPI` workflow runs the CI matrix, builds the wheel and source
+The `Publish to PyPI` workflow runs the Linux CI matrix, builds the wheel and source
 archive, checks metadata, and publishes with PyPI trusted publishing. It runs
-when a GitHub release is published, or manually on a version tag. The tag must
+when a GitHub release is published, or manually with an existing version tag
+in the `tag` input. The tag must
 match `rucks.__version__`, for example `v0.10.0`.
+Regular CI also tests macOS; publishing does not wait for macOS runners.
 
 Configure the PyPI publisher for owner `ZIB-IOL`, repository `rucks`, workflow
 `publish.yml`, and environment `pypi`. For the first release, register a pending

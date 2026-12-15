@@ -2,6 +2,13 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      linux_only:
+        type: boolean
+        default: false
+      ref:
+        type: string
+        default: ''
   push:
     branches: [main]
   pull_request:
@@ -12,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.linux_only && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
         python: ['3.10', '3.14']
         dependencies: [locked]
         include:
@@ -25,6 +32,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: astral-sh/setup-uv@v4
         with:
