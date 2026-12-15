@@ -35,9 +35,9 @@ dependencies = [
 test = ["pytest"]
 
 [project.urls]
-Homepage = "https://github.com/mmghannam/rucks"
-Repository = "https://github.com/mmghannam/rucks"
-Issues = "https://github.com/mmghannam/rucks/issues"
+Homepage = "https://github.com/ZIB-IOL/rucks"
+Repository = "https://github.com/ZIB-IOL/rucks"
+Issues = "https://github.com/ZIB-IOL/rucks/issues"
 
 [project.scripts]
 rucks = "rucks:main"

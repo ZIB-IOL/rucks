@@ -21,8 +21,10 @@ from tests.conftest import (
 
 
 class TestCEndToEnd:
-    def _compile_and_run(self, src, tmp_path):
-        instrumented = _instrument(src, 'c')
+    def _compile_and_run(self, src, tmp_path, defer=True):
+        instrumented, _, _ = process_source(
+            src.encode(), LANGUAGES['c'], defer=defer)
+        instrumented = instrumented.decode()
         (tmp_path / 'rucks_rt.h').write_text(RUNTIMES['c']['content'])
         (tmp_path / 'rucks_rt.c').write_text(RUNTIMES['c_source']['content'])
         (tmp_path / 'test.c').write_text(instrumented)
@@ -164,7 +166,7 @@ class TestCEndToEnd:
                 return 0;
             }
         """)
-        _, stderr = self._compile_and_run(src, tmp_path)
+        _, stderr = self._compile_and_run(src, tmp_path, defer=False)
         # Only the deterministic iterations may be asserted: each worker's
         # 1000-iteration for loop (all four have finished it — that is what
         # `done == 4` means) plus main's 4 thread-creation iterations. The
