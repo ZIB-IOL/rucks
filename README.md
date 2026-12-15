@@ -13,7 +13,15 @@ On macOS, the C/C++ runtimes (including bucket and per-function modes) lose a wo
 ## Install
 
 ```bash
-uv tool install .     # or: pip install .
+uv tool install rucks     # or: pip install rucks
+```
+
+To install from a source checkout:
+
+```bash
+git clone https://github.com/mmghannam/rucks.git
+cd rucks
+uv tool install .         # or: pip install .
 ```
 
 ## Quick start
