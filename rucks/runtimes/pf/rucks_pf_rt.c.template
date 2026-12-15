@@ -1,0 +1,240 @@
+/* rucks per-function counter definitions — auto-generated */
+#include "rucks_pf_rt${sfx}.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#ifndef RUCKS_SINGLE_THREAD
+#include <pthread.h>
+#endif
+
+/* TLS counter block — one per thread, zero contention. Flag and array in
+   one object so a function entry materializes the thread-local address
+   once (see rucks_pf_rt${sfx}.h).
+   (A plain global under -DRUCKS_SINGLE_THREAD.) */
+RUCKS_PF_TLS rucks_pf_counters${sfx} _rucks_pf_tls${sfx};
+
+/* File-local — no cross-bucket collision. */
+static const char *_rucks_pfloop_names[RUCKS_PF_NUM_FUNCS${SFXU}] = {
+    ${name_literals}
+};
+
+#ifdef RUCKS_SINGLE_THREAD
+
+/* ── single-thread build: no registry, direct reads ──────────── */
+
+void _rucks_pf_register${sfx}(void) { _rucks_pf_tls${sfx}.registered = 1; }
+
+/* The one thread is always thread 0. */
+static void _rucks_pf_thread_label${sfx}(char *buf, size_t n) {
+    snprintf(buf, n, "0");
+}
+
+unsigned long long rucks_pf_loop_count${sfx}(void) {
+    unsigned long long total = 0;
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++)
+        total += _rucks_pf_tls${sfx}.loops[i];
+    return total;
+}
+
+void rucks_pf_report${sfx}(void) {
+    unsigned long long grand = 0;
+    FILE *out = ${rt_get_output}();
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++) {
+        if (_rucks_pf_tls${sfx}.loops[i] > 0) {
+            fprintf(out, "RUCKS_PFLOOPS_%s=%llu\n",
+                    _rucks_pfloop_names[i], _rucks_pf_tls${sfx}.loops[i]);
+            grand += _rucks_pf_tls${sfx}.loops[i];
+        }
+    }
+    fprintf(out, "${loops_label}=%llu\n", grand);
+}
+
+void rucks_pf_reset${sfx}(void) {
+    memset(_rucks_pf_tls${sfx}.loops, 0, sizeof(_rucks_pf_tls${sfx}.loops));
+}
+
+#else  /* !RUCKS_SINGLE_THREAD */
+
+/* ── thread registry ─────────────────────────────────────────── */
+#define RUCKS_PF_MAX_THREADS 256
+
+/* Accumulated counts from exited threads. */
+static unsigned long long _rucks_pf_acc[RUCKS_PF_NUM_FUNCS${SFXU}];
+
+/* Pointers to live threads' TLS arrays (NULL after thread exit). */
+static unsigned long long *_rucks_pf_live[RUCKS_PF_MAX_THREADS];
+static int _rucks_pf_num_threads = 0;
+static pthread_mutex_t _rucks_pf_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t _rucks_pf_tls_key;
+static pthread_once_t _rucks_pf_key_once = PTHREAD_ONCE_INIT;
+
+/* Thread exit — unpublish the array (and flush it where that is safe).
+   The slot index arrives via the pthread specific value: TLS may already
+   be torn down here (Darwin), which is also why the flush is skipped
+   there. See rucks_rt.h for the full note. */
+static void _rucks_pf_destructor(void *arg) {
+    int idx = (int)(intptr_t)arg - 1;
+    if (idx < 0 || idx >= RUCKS_PF_MAX_THREADS)
+        return;
+    pthread_mutex_lock(&_rucks_pf_lock);
+    if (_rucks_pf_live[idx]) {
+#ifndef __APPLE__
+        for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++)
+            _rucks_pf_acc[i] += _rucks_pf_live[idx][i];
+#endif
+        _rucks_pf_live[idx] = NULL;
+    }
+    pthread_mutex_unlock(&_rucks_pf_lock);
+}
+
+static void _rucks_pf_init_key(void) {
+    pthread_key_create(&_rucks_pf_tls_key, _rucks_pf_destructor);
+}
+
+/* Slow path — called once per thread on first ensure. Registers the
+   base runtime first: pf-registered must imply registered there,
+   because RUCKS_PF_FUNC_INC checks only the pf flag before its
+   unchecked func-count increment. */
+void _rucks_pf_register${sfx}(void) {
+    int idx = -1;
+    ${rt_ensure}();
+    pthread_once(&_rucks_pf_key_once, _rucks_pf_init_key);
+    pthread_mutex_lock(&_rucks_pf_lock);
+    if (_rucks_pf_num_threads < RUCKS_PF_MAX_THREADS) {
+        idx = _rucks_pf_num_threads++;
+        _rucks_pf_live[idx] = _rucks_pf_tls${sfx}.loops;
+    }
+    _rucks_pf_tls${sfx}.registered = 1;
+    pthread_mutex_unlock(&_rucks_pf_lock);
+    if (idx >= 0)
+        pthread_setspecific(_rucks_pf_tls_key, (void *)(intptr_t)(idx + 1));
+}
+
+/* Default label for a thread that supplied none: its registration slot,
+   which is short and stable for the life of the run. The slot travels
+   through the pthread specific value rather than TLS so it survives the
+   Darwin teardown order (see _rucks_pf_destructor).
+
+   Past RUCKS_PF_MAX_THREADS registration hands out no slot. Labelling all
+   of those the same would merge exactly the threads this call exists to
+   tell apart — and silently, since the lines still look well-formed — so
+   they fall back to the pthread id. Distinguishable from a slot by the
+   't' prefix, and unique among live threads, which is all a label needs.
+   (Ids are reused after a thread exits; pass an explicit label if you
+   need one that stays meaningful across a thread's lifetime.)
+
+   Only ever called after _rucks_pf_ensure_registered${sfx}(), so the
+   pthread key is created by the time we read it. */
+static void _rucks_pf_thread_label${sfx}(char *buf, size_t n) {
+    void *v = pthread_getspecific(_rucks_pf_tls_key);
+    if (v != NULL)
+        snprintf(buf, n, "%d", (int)(intptr_t)v - 1);
+    else
+        snprintf(buf, n, "t%lu", (unsigned long)(uintptr_t)pthread_self());
+}
+
+/* ── reporting ───────────────────────────────────────────────── */
+
+unsigned long long rucks_pf_loop_count${sfx}(void) {
+    unsigned long long total = 0;
+    pthread_mutex_lock(&_rucks_pf_lock);
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++) {
+        total += _rucks_pf_acc[i];
+        for (int t = 0; t < _rucks_pf_num_threads; t++)
+            if (_rucks_pf_live[t])
+                total += _rucks_pf_live[t][i];
+    }
+    pthread_mutex_unlock(&_rucks_pf_lock);
+    return total;
+}
+
+void rucks_pf_report${sfx}(void) {
+    unsigned long long totals[RUCKS_PF_NUM_FUNCS${SFXU}];
+    unsigned long long grand = 0;
+    int n;
+
+    pthread_mutex_lock(&_rucks_pf_lock);
+    memcpy(totals, _rucks_pf_acc, sizeof(totals));
+    n = _rucks_pf_num_threads;
+    for (int t = 0; t < n; t++)
+        if (_rucks_pf_live[t])
+            for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++)
+                totals[i] += _rucks_pf_live[t][i];
+    pthread_mutex_unlock(&_rucks_pf_lock);
+
+    FILE *out = ${rt_get_output}();
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++) {
+        if (totals[i] > 0) {
+            fprintf(out, "RUCKS_PFLOOPS_%s=%llu\n",
+                    _rucks_pfloop_names[i], totals[i]);
+            grand += totals[i];
+        }
+    }
+    fprintf(out, "${loops_label}=%llu\n", grand);
+}
+
+void rucks_pf_reset${sfx}(void) {
+    pthread_mutex_lock(&_rucks_pf_lock);
+    memset(_rucks_pf_acc, 0, sizeof(_rucks_pf_acc));
+    for (int t = 0; t < _rucks_pf_num_threads; t++)
+        if (_rucks_pf_live[t])
+            memset(_rucks_pf_live[t], 0,
+                   RUCKS_PF_NUM_FUNCS${SFXU} * sizeof(unsigned long long));
+    pthread_mutex_unlock(&_rucks_pf_lock);
+}
+
+#endif /* RUCKS_SINGLE_THREAD */
+
+/* ── per-thread views ────────────────────────────────────────────
+   Identical in both builds: a thread reads only its own TLS block, so
+   there is nothing to lock and no registry to walk. */
+
+int rucks_pf_num_funcs${sfx}(void) {
+    return RUCKS_PF_NUM_FUNCS${SFXU};
+}
+
+const char *rucks_pf_name${sfx}(int idx) {
+    if (idx < 0 || idx >= RUCKS_PF_NUM_FUNCS${SFXU})
+        return NULL;
+    return _rucks_pfloop_names[idx];
+}
+
+unsigned long long *rucks_pf_counters_ptr${sfx}(void) {
+    _rucks_pf_ensure_registered${sfx}();
+    return _rucks_pf_tls${sfx}.loops;
+}
+
+unsigned long long rucks_pf_loop_count_thread${sfx}(void) {
+    unsigned long long total = 0;
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++)
+        total += _rucks_pf_tls${sfx}.loops[i];
+    return total;
+}
+
+void rucks_pf_report_thread${sfx}(const char *label) {
+    char idxbuf[24];
+    unsigned long long grand = 0;
+    FILE *out;
+
+    /* so that an unlabelled report from a thread that has not counted
+       anything yet still gets a slot to name itself by */
+    _rucks_pf_ensure_registered${sfx}();
+
+    if (label == NULL) {
+        _rucks_pf_thread_label${sfx}(idxbuf, sizeof(idxbuf));
+        label = idxbuf;
+    }
+
+    /* One fprintf per line, as everywhere else in rucks: stdio locks the
+       stream per call, so concurrent reporters interleave whole lines and
+       never split one. The label is what makes those lines attributable. */
+    out = ${rt_get_output}();
+    for (int i = 0; i < RUCKS_PF_NUM_FUNCS${SFXU}; i++) {
+        if (_rucks_pf_tls${sfx}.loops[i] > 0) {
+            fprintf(out, "RUCKS_PFLOOPS_%s::%s=%llu\n",
+                    label, _rucks_pfloop_names[i], _rucks_pf_tls${sfx}.loops[i]);
+            grand += _rucks_pf_tls${sfx}.loops[i];
+        }
+    }
+    fprintf(out, "${loops_label}::%s=%llu\n", label, grand);
+}

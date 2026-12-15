@@ -1,0 +1,9 @@
+site_name: rucks
+docs_dir: docs
+nav:
+  - Home: index.md
+  - Quick Start: quickstart.md
+  - CLI Reference: cli.md
+  - Runtime API: api.md
+  - Benchmarks: benchmarks.md
+  - Contributing: contributing.md

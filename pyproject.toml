@@ -1,0 +1,68 @@
+[project]
+name = "rucks"
+description = "Multi-language work counter using tree-sitter"
+dynamic = ["version"]
+license = "Apache-2.0"
+requires-python = ">=3.10"
+readme = "README.md"
+authors = [
+    { name = "Mohammed Ghannam" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Code Generators",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C",
+    "Programming Language :: C++",
+    "Programming Language :: Rust",
+    "Programming Language :: Fortran",
+]
+dependencies = [
+    "tree-sitter>=0.21",
+    "tree-sitter-c>=0.21",
+    "tree-sitter-cpp>=0.21",
+    "tree-sitter-rust>=0.21",
+    "tree-sitter-python>=0.21",
+    "tree-sitter-julia>=0.23.1",
+    "tree-sitter-fortran>=0.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/mmghannam/rucks"
+Repository = "https://github.com/mmghannam/rucks"
+Issues = "https://github.com/mmghannam/rucks/issues"
+
+[project.scripts]
+rucks = "rucks:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "rucks.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["rucks*"]
+
+[tool.setuptools.package-data]
+rucks = ["runtimes/**/*"]
+
+# Install the CMake config files to <prefix>/share/cmake/Rucks/ so that
+# `find_package(Rucks)` discovers them natively. RucksConfig.cmake uses
+# relative-path math from this location to recover the absolute path of
+# the rucks binary at <prefix>/bin/rucks, which guarantees that a
+# successful find_package(Rucks) yields a runnable RUCKS_EXECUTABLE.
+[tool.setuptools.data-files]
+"share/cmake/Rucks" = [
+    "cmake/RucksConfig.cmake",
+    "cmake/RucksInstrument.cmake",
+]
+
+[tool.uv]
+package = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

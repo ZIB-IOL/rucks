@@ -1,0 +1,18 @@
+[package]
+name = "clarabel-driver"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The benchmark links the Clarabel submodule in benchmarks/clarabel/clarabel.
+# The Makefile copies this driver (and, for the instrumented variants, an
+# instrumented copy of clarabel) into build/<variant>/ keeping this relative
+# path valid, so no path rewriting is needed.
+[dependencies]
+clarabel = { path = "../clarabel" }
+
+# Same release profile as the rest of the rucks benchmarks: LTO on so the
+# only difference between the three variants is the instrumentation.
+[profile.release]
+lto = true
+codegen-units = 1

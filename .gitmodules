@@ -1,0 +1,18 @@
+[submodule "benchmarks/miniz/miniz"]
+	path = benchmarks/miniz/miniz
+	url = https://github.com/richgel999/miniz.git
+[submodule "benchmarks/stb_image/stb"]
+	path = benchmarks/stb_image/stb
+	url = https://github.com/nothings/stb.git
+[submodule "benchmarks/soplex/soplex"]
+	path = benchmarks/soplex/soplex
+	url = https://github.com/scipopt/soplex.git
+[submodule "benchmarks/scip/scip"]
+	path = benchmarks/scip/scip
+	url = https://github.com/scipopt/scip.git
+[submodule "benchmarks/clarabel/clarabel"]
+	path = benchmarks/clarabel/clarabel
+	url = https://github.com/oxfordcontrol/Clarabel.rs.git
+[submodule "benchmarks/highs/HiGHS"]
+	path = benchmarks/highs/HiGHS
+	url = https://github.com/ERGO-Code/HiGHS.git
