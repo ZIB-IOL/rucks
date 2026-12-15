@@ -17,6 +17,7 @@ rucks inst src/ --exclude test        # skip paths containing "test"
 ```
 
 By default, instrumented files are written to `rucks_out/`. Originals are untouched.
+Only loop iterations are counted by default; add `--funcs` for function entries.
 
 **Options:**
 
@@ -33,6 +34,12 @@ By default, instrumented files are written to `rucks_out/`. Originals are untouc
 | `--no-loops` | Skip loop instrumentation (function entries only) |
 | `--no-defer` | Count every iteration straight into the counter instead of accumulating locally and flushing at function exit |
 | `--per-function, --pf` | Track loop iterations per enclosing function (C/C++ only) |
+| `--pf-prefix file\|none` | Prefix per-function names with the file stem (default: `file`) |
+| `--pf-prefix-map SUBSTR=NAME` | Use NAME as the prefix for matching paths (repeatable) |
+| `--bucket NAME` | Use a project-specific runtime (C/C++/Fortran); pair with `rucks init --bucket NAME` |
+| `--no-include` | Skip adding the runtime include/import |
+| `--h-as-cpp` | Parse `.h` files as C++ |
+| `--no-funcs` | Disable function-entry counting (compatibility option; already the default) |
 
 **Examples:**
 
@@ -63,8 +70,10 @@ helper's loops from the report.
 
 By default a loop's iterations accumulate in a local variable and are added
 to the counter when the enclosing function returns. That keeps the counter
-out of the loop body, which is what makes loop counting nearly free — but it
-means **a count is only visible once its function has returned**. See
+access out of the loop body, reducing counter access overhead. Pending
+counts become visible when the function returns. This applies to C/C++,
+Rust, and Julia where deferred counting is supported; some functions count
+directly. See
 [When counts become visible](api.md#when-counts-become-visible).
 
 Use `--no-defer` when you read counters while the counted code is still
@@ -85,9 +94,13 @@ Error: deferred loop counting is unsafe in code that uses setjmp/longjmp.
 `--per-function` (or `--pf`) attributes loop iterations to the enclosing function. Instead of a single global loop counter, each function gets its own counter. This generates:
 
 - Per-function counter statements in the instrumented code (e.g. `RUCKS_PFLOOP_INC(0);`)
-- A `rucks_pf_rt.h` header in the output directory with static arrays for counters and function names
+- `rucks_pf_rt.h` and `rucks_pf_rt.c` in the output directory. Compile and link the generated `.c` file alongside `rucks_rt.c` and your instrumented sources.
 
 Call `rucks_pf_report()` to print per-function loop counts:
+
+Names use the source file stem as a prefix by default. The example below
+uses `--pf-prefix none` for bare function names. Use
+`--pf-prefix-map SUBSTR=NAME` to assign a prefix to matching paths.
 
 ```
 RUCKS_PFLOOPS_tdefl_find_match=7202437
@@ -97,7 +110,7 @@ RUCKS_PFLOOPS_mz_adler32=131261
 RUCKS_PFLOOPS_tdefl_compress_lz_codes=83807
 ```
 
-This mode avoids hash maps and runtime registration — counter indices are compile-time constants, so the compiler resolves each `RUCKS_PFLOOP_INC(idx)` to a direct increment of a static address. Per-thread registration happens once at function entry, so the in-loop counter is check-free and can be kept in a register by the compiler. `-DRUCKS_SINGLE_THREAD` (plain global array, no TLS) and `-DRUCKS_NO_TLS_IE` apply here too.
+Counter indices are compile-time constants, avoiding per-increment name lookups. Threads register with the runtime when they first participate. Instrumentation still has a cost; see [Overhead](overhead.md). `-DRUCKS_SINGLE_THREAD` (plain global array, no TLS) and `-DRUCKS_NO_TLS_IE` apply here too.
 
 Currently supports C and C++. Global counters (`rucks_report()`) continue to work alongside per-function counters.
 
@@ -113,15 +126,23 @@ rucks check src/
 
 ### `rucks clean`
 
-Remove rucks instrumentation from files (operates in place).
+Reverse the most recently saved instrumentation patch in `.rucks/patch`.
+Run this from the same directory where you ran `rucks inst`. It accepts no
+path arguments and requires the `patch` utility. It reverses source edits;
+generated runtime files are left in place.
 
 ```bash
-rucks clean rucks_out/
+rucks clean
 ```
 
 ### `rucks init`
 
 Generate runtime files for your project.
+
+Options: `-l, --lang LANG` selects a language (default: all), `-f, --force`
+overwrites existing files, `--atexit` enables automatic exit reporting for
+the C runtime, and `--bucket NAME` generates a bucketed runtime. The output
+directory defaults to the current directory.
 
 ```bash
 rucks init myproject/                   # generate runtime files

@@ -6,7 +6,7 @@ title: Home
 
 Multi-language work counter using [tree-sitter](https://tree-sitter.github.io/tree-sitter/).
 
-rucks instruments source files by inserting counters into **loop bodies** and **function entries**, measuring executed source-level work instead of wall-clock time. Comparing counters across repeated runs with the same input and configuration can help detect **non-determinism** in algorithms.
+rucks instruments source files to count loop iterations. Add `--funcs` to count function entries too. Comparing counters across runs with the same input and configuration can help detect differences in algorithm behavior, including non-determinism.
 
 Supports **C**, **C++**, **Rust**, **Python**, **Julia**, and **Fortran**.
 
@@ -23,10 +23,15 @@ uv tool install rucks     # or: pip install rucks
 - [Quick Start](quickstart) — instrument your first project in 4 steps
 - [CLI Reference](cli) — all commands and options
 - [Runtime API](api) — counter functions for each language
+- [Buckets](buckets) — separate counters for linked projects
+- [CMake Integration](cmake) — instrument targets and headers
+- [Overhead](overhead) — runtime choices and performance considerations
 - [Benchmarks](benchmarks) — real-world results on miniz, stb_image, SoPlex, flate2, and difflib
 - [Adding a New Language](contributing) — step-by-step guide
 
 ## Example
+
+With `--funcs`, three implementations of `fib(30)` give:
 
 ```
               loops        funcs        total
@@ -36,5 +41,3 @@ iterative        30            1           31
 ```
 
 Three implementations of `fib(30)` — same result, but rucks reveals the algorithmic cost: naive recursion does **2.7 million** function calls, memoized does **59**, iterative does **31 total work**.
-
-See the full [knapsack benchmark](https://mmghannam.github.io/rucks-knapsack/) comparing DP, HiGHS, microlp, and Open-WBO across C, Python, Rust, and Julia.

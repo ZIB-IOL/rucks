@@ -179,7 +179,7 @@ RucksRT.report()
 
 ## Per-function mode (C/C++)
 
-When instrumented with `--per-function`, an additional header `rucks_pf_rt.h` is generated. Include it alongside `rucks_rt.h`:
+When instrumented with `--per-function`, `rucks_pf_rt.h` and `rucks_pf_rt.c` are generated. Compile and link `rucks_pf_rt.c` alongside `rucks_rt.c`. Include the generated header alongside `rucks_rt.h`:
 
 ```c
 #include "rucks_rt.h"
@@ -201,11 +201,15 @@ int rucks_pf_num_funcs(void);
 const char *rucks_pf_name(int idx);
 ```
 
-The generated header contains static arrays sized to the exact number of instrumented functions — no dynamic allocation. Counter indices are compile-time constants, so `RUCKS_PFLOOP_INC(idx)` compiles to a direct increment of a known address.
+The generated runtime defines counter arrays sized to the instrumented functions, with declarations in the header. Counter indices are compile-time constants, avoiding per-increment name lookups.
 
 Global counters (`rucks_report()`, `rucks_loop_count()`, etc.) continue to work alongside per-function counters.
 
 ### Per-function report format
+
+Names include the source file stem by default. The following example uses
+`--pf-prefix none` for bare names; `--pf-prefix-map SUBSTR=NAME` assigns a
+prefix to matching source paths.
 
 ```
 RUCKS_PFLOOPS_tdefl_find_match=7202437
@@ -263,10 +267,10 @@ With `--bucket <name>`, every one of these carries the bucket suffix: `rucks_pf_
 
 By default rucks does not write to the loop counter on every iteration. Each
 instrumented function keeps a local accumulator and adds it to the counter
-once, when the function returns. This is what makes loop counting nearly free
-— a local cannot be reached by a callee, so the compiler keeps it in a
-register and often folds a whole loop into a closed-form add, which it can
-never do for a counter in memory.
+once, when the function returns. This applies to C/C++, Rust, and Julia where
+deferred counting is supported. It reduces runtime counter accesses and can
+let the compiler keep the accumulator in a register or fold increments.
+The resulting overhead depends on the program and compiler; see [Overhead](overhead.md).
 
 The consequence is that **a loop's count becomes visible when its function
 returns, not while it is still running.**
@@ -299,9 +303,10 @@ query call and there is no way to find that by looking at one function at a
 time.
 
 If you need counts that are exact at every instant, instrument with
-`--no-defer`. Totals at program exit are always correct either way: every
-accumulator flushes when its function returns, including when the stack
-unwinds through a thrown exception.
+`--no-defer`. Deferred accumulators flush on supported function-exit paths,
+including C++ exception unwinding and Rust guard drops. Report after the
+counted work has returned, and observe the thread-lifetime requirements above;
+abrupt termination can bypass pending updates and reporting.
 
 `--no-defer` is also **required** for code that uses `setjmp`/`longjmp`. A
 `longjmp` discards the frames it jumps over without running the destructors

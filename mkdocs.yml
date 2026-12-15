@@ -5,5 +5,8 @@ nav:
   - Quick Start: quickstart.md
   - CLI Reference: cli.md
   - Runtime API: api.md
+  - Buckets: buckets.md
+  - CMake Integration: cmake.md
+  - Overhead: overhead.md
   - Benchmarks: benchmarks.md
   - Contributing: contributing.md

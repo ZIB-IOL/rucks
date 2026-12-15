@@ -4,153 +4,143 @@ title: Quick Start
 
 # Quick Start
 
-## 1. Install rucks
+## 1. Install
 
 ```bash
 uv tool install rucks
 # or: pip install rucks
 ```
 
-## 2. Generate the runtime
+The C example also requires a C compiler and POSIX threads.
+
+## 2. Create and instrument a C program
+
+Run these commands in a fresh directory:
 
 ```bash
-rucks init myproject/
+mkdir rucks-demo
+cd rucks-demo
+rucks init . -l c
+cat > main.c <<'EOF'
+#include "rucks_rt.h"
+
+int main(void) {
+    for (int iteration = 0; iteration < 10; ++iteration) {
+    }
+    rucks_report();
+    return 0;
+}
+EOF
+rucks inst main.c -o instrumented
 ```
 
-By default this generates **extern TLS** runtimes — counters declared `extern` in a header and defined in a small `.c` file. This works correctly across any number of translation units (source files) with zero overhead vs header-only mode.
+`rucks init . -l c` generates `rucks_rt.h` and `rucks_rt.c`. Instrumentation adds the runtime include and counter statements to a copy in `instrumented/`. The original `main.c` is unchanged.
 
-| File | Language | Notes |
-|------|----------|-------|
-| `rucks_rt.h` | C / C++ | `extern _Thread_local` declarations + `static inline` query functions |
-| `rucks_rt.c` | C / C++ | Counter definitions (compile and link with your project) |
-| `rucks_rt.rs` | Rust | `thread_local!` + `Cell`, `#[inline(always)]` |
-| `rucks_rt.py` | Python | Plain globals (TLS not needed in CPython) |
-| `RucksRT.jl` | Julia | Plain globals |
-| `rucks_rt.f90` | Fortran | Plain module variables |
-
-For C/C++ projects, compile `rucks_rt.c` alongside your source — or use `-include`:
+## 3. Build and report
 
 ```bash
-cc -O2 -include rucks_rt.h -o myapp *.c rucks_rt.c
+cc -O2 -I. instrumented/main.c rucks_rt.c -pthread -o demo
+./demo
 ```
 
-For a single language only:
+Compile the runtime exactly once and link it with the instrumented sources. The call to `rucks_report()` prints to stderr:
+
+```text
+RUCKS_LOOPS=10
+RUCKS_FUNCS=0
+RUCKS_SUBS=0
+RUCKS_TOTAL=10
+```
+
+## 4. Count function entries
+
+Loop iterations are counted by default. Function-entry counting requires `--funcs`:
 
 ```bash
-rucks init myproject/ -l rust
+rucks inst main.c -o instrumented --funcs
+cc -O2 -I. instrumented/main.c rucks_rt.c -pthread -o demo
+./demo
 ```
 
-### Other modes
+The loop count stays 10; the entry to `main` adds one function count:
 
-For **header-only** convenience in single-file projects (counters are `static`, not shared across TUs):
+```text
+RUCKS_LOOPS=10
+RUCKS_FUNCS=1
+RUCKS_SUBS=0
+RUCKS_TOTAL=11
+```
+
+## Python example
+
+In a separate fresh directory, create a program that calls the generated runtime's reporting function:
 
 ```bash
-rucks init myproject/ --inline
-```
-
-The runtime is thread-safe by default — each thread gets its own TLS counters, and `rucks_report()` sums across all threads automatically.
-
-## Counting across threads
-
-On macOS, the C/C++ runtimes (including bucket and per-function modes) lose a worker thread's counts when that thread exits. Report while all workers are still alive and paused after finishing their work; reporting after joining them omits their counts. On glibc systems, exited threads' counts are retained. For comparable results, use the same source, instrumentation options, inputs, and execution configuration; parallel scheduling can change the work performed.
-
-## 3. Instrument your source files
-
-```bash
-rucks inst myproject/src/
-```
-
-This copies your source files to `rucks_out/` with counters inserted. Originals are untouched.
-
-**Before:**
-```python
-def solve(items, capacity):
-    dp = [0] * (capacity + 1)
-    for i in range(len(items)):
-        w, v = items[i]
-        for c in range(capacity, w - 1, -1):
-            dp[c] = max(dp[c], dp[c - w] + v)
-    return dp[capacity]
-```
-
-**After:**
-```python
-from rucks_rt import loop_inc, func_inc
-
-def solve(items, capacity):
-    func_inc()
-    dp = [0] * (capacity + 1)
-    for i in range(len(items)):
-        loop_inc()
-        w, v = items[i]
-        for c in range(capacity, w - 1, -1):
-            loop_inc()
-            dp[c] = max(dp[c], dp[c - w] + v)
-    return dp[capacity]
-```
-
-If threading code is detected (e.g. `pthread`, `std::thread`, `rayon`), rucks will remind you to compile and link `rucks_rt.c`.
-
-## 4. Build and run
-
-Build your instrumented code as usual. For C/C++, compile and link `rucks_rt.c` with your project. Call `rucks_report()` to print counters:
-
-```python
+mkdir rucks-python-demo
+cd rucks-python-demo
+rucks init . -l python
+cat > main.py <<'EOF'
 import rucks_rt
 
-result = solve(items, capacity)
+def solve():
+    total = 0
+    for value in range(10):
+        total += value
+    return total
+
+print(solve())
 rucks_rt.report()
+EOF
+rucks inst main.py -o instrumented --funcs
+cp rucks_rt.py instrumented/
+python instrumented/main.py
 ```
 
-Output (on stderr):
-```
-RUCKS_LOOPS=1504
+This prints `45` to stdout and the following counters to stderr:
+
+```text
+RUCKS_LOOPS=10
 RUCKS_FUNCS=1
-RUCKS_TOTAL=1505
+RUCKS_TOTAL=11
 ```
 
-## Other output modes
+## Runtime files
+
+Use `rucks init DIRECTORY -l LANGUAGE` to generate one language's runtime. Omitting `-l` generates all default runtimes.
+
+| Files | Language | Counter storage |
+|-------|----------|-----------------|
+| `rucks_rt.h`, `rucks_rt.c` | C / C++ | Thread-local counters with a shared registry |
+| `rucks_rt.rs` | Rust | Per-thread atomic counters with a shared registry |
+| `rucks_rt.py` | Python | Module globals, or a C runtime selected through `RUCKS_LIB` |
+| `RucksRT.jl` | Julia | Module globals, or a C runtime selected through `RUCKS_LIB` |
+| `rucks_rt.f90` | Fortran | Module variables; use a bucket for the thread-local C backend |
+
+See the [Runtime API](api.md) for language-specific imports, queries, and reporting.
+
+## Other workflows
 
 ```bash
-# Modify files in place (no copy)
-rucks inst src/ --inplace
-
-# Generate a patch instead of writing files
-rucks inst src/ --patch > instrumentation.patch
-git apply instrumentation.patch
-
-# Preview without writing anything
-rucks check src/
+rucks inst src/ --inplace                  # modify originals
+rucks inst src/ --patch > changes.patch    # generate a patch
+git apply changes.patch
+rucks check src/                          # preview without writing
 ```
 
-## Per-function loop tracking
+To reverse the most recently saved instrumentation patch, run `rucks clean` from the directory where you ran `rucks inst`. See [CLI Reference](cli.md#rucks-clean).
 
-Want to know which function is responsible for the most loop work? Use `--per-function`:
+For C/C++ per-function attribution, use `--per-function`. Compile and link both the generated `rucks_pf_rt.c` and `rucks_rt.c`, and call `rucks_pf_report()`. See [Per-function mode](api.md#per-function-mode-cc).
 
-```bash
-rucks inst src/ --per-function
-```
+## Reporting considerations
 
-This generates per-function loop counters with zero additional overhead. Call `rucks_pf_report()` to see the breakdown:
+C/C++, Rust, and Julia defer loop updates where supported until the enclosing function returns. Use `--no-defer` when you need counts during execution; see [When counts become visible](api.md#when-counts-become-visible).
 
-```
-RUCKS_PFLOOPS_tdefl_find_match=7202437
-RUCKS_PFLOOPS_tdefl_compress_normal=1132383
-RUCKS_PFLOOPS_tinfl_decompress=638017
-RUCKS_PFLOOPS_mz_adler32=131261
-RUCKS_PFLOOPS_tdefl_compress_lz_codes=83807
-```
-
-Currently supports C and C++. See [Runtime API](api) for details.
-
-## Undoing instrumentation
-
-```bash
-rucks clean
-```
+On macOS, C/C++ worker counts are lost when the thread exits. Report while workers are still alive and paused after finishing their work. On glibc systems, exited threads' counts are retained.
 
 ## Next steps
 
-- [CLI Reference](cli) — all commands and options
-- [Runtime API](api) — query and reset counters programmatically
-- [Adding a New Language](contributing) — extend rucks to your language
+- [CLI Reference](cli.md) — commands and options
+- [Runtime API](api.md) — query, report, and reset counters
+- [CMake Integration](cmake.md) — instrument build targets
+- [Buckets](buckets.md) — separate counters for linked projects
+- [Overhead](overhead.md) — runtime choices and performance considerations
